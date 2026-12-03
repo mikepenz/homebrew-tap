@@ -12,4 +12,8 @@ Next, draft from the tap:
 
     brew install mikepenz/tap/<formula>
 
+Apps are casks:
+
+    brew install --cask mikepenz/tap/<cask>
+
 Third, enjoy your new brew.
