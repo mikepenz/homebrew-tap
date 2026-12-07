@@ -18,19 +18,29 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set env variables
         if: ${{ github.event_name == 'repository_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ github.event.client_payload.version }}
+          INPUT_SHA: ${{ github.event.client_payload.sha }}
         run: |
-          echo "VERSION=${{ github.event.client_payload.version }}" >> $GITHUB_ENV
-          echo "SHA=${{ github.event.client_payload.sha }}" >> $GITHUB_ENV
+          [[ "$INPUT_VERSION" =~ ^[0-9A-Za-z._+-]+$ ]] || { echo "bad version"; exit 1; }
+          [[ "$INPUT_SHA" =~ ^[0-9A-Za-z]+$ ]] || { echo "bad sha"; exit 1; }
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+          echo "SHA=$INPUT_SHA" >> "$GITHUB_ENV"
 
       - name: Set env variables
         if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_SHA: ${{ github.event.inputs.sha }}
         run: |
-          echo "VERSION=${{ github.event.inputs.version }}" >> $GITHUB_ENV
-          echo "SHA=${{ github.event.inputs.sha }}" >> $GITHUB_ENV
+          [[ "$INPUT_VERSION" =~ ^[0-9A-Za-z._+-]+$ ]] || { echo "bad version"; exit 1; }
+          [[ "$INPUT_SHA" =~ ^[0-9A-Za-z]+$ ]] || { echo "bad sha"; exit 1; }
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+          echo "SHA=$INPUT_SHA" >> "$GITHUB_ENV"
 
       - name: Set variable
         id: combined
@@ -41,7 +51,7 @@ jobs:
         run: bash .template/render.sh .template/adbfriend.rb Formula/adbfriend.rb "https://github.com/mikepenz/adbfriend/releases/download/${VERSION}/adbfriend-cli-shadow-${VERSION}.zip"
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           commit-message: Update adbfriend to ${{ steps.combined.outputs.VERSION }}
           title: Update adbfriend to ${{ steps.combined.outputs.VERSION }}
