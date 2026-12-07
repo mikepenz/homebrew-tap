@@ -14,7 +14,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Update Formula
         env:
@@ -41,7 +41,7 @@ jobs:
               .template/devq-live.rb > Casks/devq-live.rb
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           commit-message: Update devq and devq-live to ${{ github.event.client_payload.version || github.event.inputs.version }}
           title: Update devq and devq-live to ${{ github.event.client_payload.version || github.event.inputs.version }}
