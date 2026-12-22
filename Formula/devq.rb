@@ -1,28 +1,28 @@
 class Devq < Formula
   desc "Serialise access to shared Android devices between AI agents"
   homepage "https://github.com/mikepenz/agent-device-orchestrator"
-  version "0.4.0"
+  version "0.5.0"
   license "Apache-2.0"
 
   base = "https://github.com/mikepenz/agent-device-orchestrator/releases/download/v#{version}/devq-#{version}"
   on_macos do
     on_arm do
       url "#{base}-aarch64-apple-darwin.tar.gz"
-      sha256 "c1c82511245bcddf304a1d7ca7b0ed83198a2055f2df97d10aea2a81c43a5e20"
+      sha256 "e3e30e8c4bdd40b49c18ff9fde263dfdfba6f09e62de090a81a18b353b5bb00a"
     end
     on_intel do
       url "#{base}-x86_64-apple-darwin.tar.gz"
-      sha256 "3ac54b43fc7f45072218da0f7b1c187d28846ffb7aae22de7921eed5edf82e0f"
+      sha256 "3152951ee403caa8b3ce35448a10d8a0df69ddcaf8e6a32221005305687f6bdc"
     end
   end
   on_linux do
     on_arm do
       url "#{base}-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "615b884461e6520dadd83306ba56efb2a5abfff0c32c03e7d56a9de07df14b9e"
+      sha256 "387d23739543908212d23c12097780c34d891d6fd4ebfbec98146af3c72f5e1d"
     end
     on_intel do
       url "#{base}-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "e59cbcf7230e85a7a85df118d4debb74978af4bc971bd7bf77dd36c6f59a8998"
+      sha256 "ce5418755874dfae24bfcaa687304130073b340bf1e691f0476cf7895880fbd0"
     end
   end
 
