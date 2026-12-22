@@ -1,9 +1,9 @@
 cask "devq-live" do
   arch arm: "aarch64", intel: "x86_64"
 
-  version "0.4.0"
-  sha256 arm:   "2ed57f6a8338ba7709383c2e35ea4c186dfca53f30f8b0478ce436e8da222a5a",
-         intel: "0b7a445fe26e752701387dd0a74ce02dc31d76b0cbddf8c34c7cc20cc1c3a002"
+  version "0.5.0"
+  sha256 arm:   "cfdaebab1c6d449a601383fd711833fa27afdecdbf18e6f14fb75681a4b038d4",
+         intel: "2fc06f3513c865392bcfb31415c8206ad064151490a6eb14a8305db7d3a55578"
 
   url "https://github.com/mikepenz/agent-device-orchestrator/releases/download/v#{version}/devq-live-#{version}-#{arch}-apple-darwin.tar.gz"
   name "devq live"
