@@ -1,0 +1,138 @@
+name: Update guardian-shield cask
+on:
+  repository_dispatch:
+    types: [update-guardian-shield]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'New version of guardian-shield (no leading v)'
+        required: true
+env:
+  UPSTREAM: mikepenz/guardian-shield
+jobs:
+  guardian-shield:
+    # macOS: the notarization checks and the audit of a cask need it
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set env variables
+        if: ${{ github.event_name == 'repository_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ github.event.client_payload.version }}
+        run: |
+          [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version (stable releases only): $INPUT_VERSION"; exit 1; }
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set env variables
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version (stable releases only): $INPUT_VERSION"; exit 1; }
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set variable
+        id: combined
+        run: |
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # The event only carries a version. These checks are what the cask gets its hash from, so whoever can send the
+      # event can make this workflow look at a release, but cannot put a file into the cask.
+      - name: Download the release
+        run: |
+          set -euo pipefail
+          mkdir dl
+          gh release download "v$VERSION" --repo "$UPSTREAM" --dir dl \
+            --pattern "GuardianShield-$VERSION-macos-arm64.dmg" --pattern CHECKSUMS-SHA256.txt
+          ls -l dl
+
+      - name: Check the build attestation (built by the release workflow from the tagged commit)
+        run: |
+          set -euo pipefail
+          gh attestation verify "dl/GuardianShield-$VERSION-macos-arm64.dmg" --repo "$UPSTREAM" \
+            --signer-workflow "$UPSTREAM/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" \
+            --format json > attestation.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("attestation.json"))[0]["verificationResult"]["signature"]["certificate"]
+          print("signed by", c["buildSignerURI"])
+          print("commit", c["sourceRepositoryDigest"], "ref", c["sourceRepositoryRef"], "runner", c["runnerEnvironment"])
+          PY
+          rm attestation.json
+
+      - name: Check the hash against the release
+        id: hash
+        run: |
+          set -euo pipefail
+          dmg="GuardianShield-$VERSION-macos-arm64.dmg"
+          computed=$(shasum -a 256 "dl/$dmg" | cut -d' ' -f1)
+          published=$(grep -F "$dmg" dl/CHECKSUMS-SHA256.txt | cut -d' ' -f1)
+          [[ "$computed" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no hash"; exit 1; }
+          [ "$computed" = "$published" ] || { echo "::error::computed $computed, the release says $published"; exit 1; }
+          echo "sha256=$computed" >> "$GITHUB_OUTPUT"
+
+      - name: Check Apple's notarization and Gatekeeper
+        run: |
+          set -euo pipefail
+          dmg="dl/GuardianShield-$VERSION-macos-arm64.dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
+          mkdir mnt
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint mnt
+          trap 'hdiutil detach mnt -force >/dev/null 2>&1 || true' EXIT
+          xcrun stapler validate "mnt/Guardian Shield.app"
+          spctl --assess --type execute --verbose=4 "mnt/Guardian Shield.app"
+          signature=$(codesign -dvv "mnt/Guardian Shield.app" 2>&1)
+          grep -q 'Authority=Developer ID Application: .* (6H5PB3KS9X)' <<<"$signature"
+          grep -q 'TeamIdentifier=6H5PB3KS9X' <<<"$signature"
+
+      - name: Update Cask
+        env:
+          SHA256: ${{ steps.hash.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p Casks
+          sed -e "s/\${VERSION}/$VERSION/" -e "s/\${SHA256}/$SHA256/" .template/guardian-shield.rb > Casks/guardian-shield.rb
+          cat Casks/guardian-shield.rb
+          rm -rf dl mnt
+
+      - name: Style and audit of the cask
+        run: |
+          set -euo pipefail
+          # Homebrew wants a cask to be in a tap; this checkout is that tap for the time of the audit.
+          tap="$(brew --repo)/Library/Taps/mikepenz/homebrew-tap"
+          mkdir -p "$(dirname "$tap")"
+          ln -s "$GITHUB_WORKSPACE" "$tap"
+          brew trust mikepenz/tap
+          brew style mikepenz/tap/guardian-shield
+          brew audit --cask --strict --online mikepenz/tap/guardian-shield
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          commit-message: Update guardian-shield to ${{ steps.combined.outputs.VERSION }}
+          title: Update guardian-shield to ${{ steps.combined.outputs.VERSION }}
+          branch: update-guardian-shield
+          base: main
+          body: |
+            Guardian Shield ${{ steps.combined.outputs.VERSION }}: https://github.com/mikepenz/guardian-shield/releases/tag/v${{ steps.combined.outputs.VERSION }}
+
+            Checked by this workflow before the hash went into the cask:
+
+            - **Build attestation**: the dmg was built by `mikepenz/guardian-shield/.github/workflows/release.yml` from the tag `v${{ steps.combined.outputs.VERSION }}` (`gh attestation verify`, Sigstore).
+            - **SHA-256** `${{ steps.hash.outputs.sha256 }}`, computed here and equal to the one in the release's `CHECKSUMS-SHA256.txt`.
+            - **Apple**: the notarization ticket is attached to the dmg and to the app inside it, and Gatekeeper accepts both (`stapler validate`, `spctl`). Signed by team 6H5PB3KS9X.
+            - `brew style` and `brew audit --cask --strict --online` pass.
+
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
