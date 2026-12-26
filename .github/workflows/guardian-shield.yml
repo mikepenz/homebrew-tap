@@ -1,95 +1,54 @@
 name: Update guardian-shield cask
-
-# Looks for a new stable release of Guardian Shield every few hours and opens a pull request with the new cask.
-# The tap pulls, so the Guardian Shield repository needs no token that can write here.
-#
-# Before the cask names a hash, this workflow checks that the download is what the release workflow of
-# mikepenz/guardian-shield built from the tagged commit (signed build attestation), that its SHA-256 is the one in the
-# release's CHECKSUMS-SHA256.txt, and that Apple's notarization ticket and Gatekeeper accept it. The pull request says
-# what was checked. Prereleases (v1.2.0-rc.1) are never offered.
 on:
-  schedule:
-    - cron: "11 */6 * * *"
+  repository_dispatch:
+    types: [update-guardian-shield]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to use (no leading v). Empty: the latest stable release."
-        required: false
-
-permissions:
-  contents: read
-
-concurrency:
-  group: guardian-shield
-  cancel-in-progress: false
-
+        description: 'New version of guardian-shield (no leading v)'
+        required: true
 env:
   UPSTREAM: mikepenz/guardian-shield
-
 jobs:
-  check:
-    name: Is there a new release?
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read # the cask that is there now
-      pull-requests: read # is there a pull request for this version already
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      update: ${{ steps.v.outputs.update }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - id: v
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          set -euo pipefail
-          # the latest release is never a prerelease or a draft; without one this prints nothing
-          version="${INPUT_VERSION:-$(gh release view --repo "$UPSTREAM" --json tagName --jq .tagName 2>/dev/null || true)}"
-          version="${version#v}"
-          if [ -z "$version" ]; then
-            echo "no stable release yet"
-            echo "update=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a stable version: $version"; exit 1; }
-          current=$(sed -n 's/^  version "\(.*\)"$/\1/p' Casks/guardian-shield.rb 2>/dev/null | head -1 || true)
-          echo "latest: $version, in the tap: ${current:-none}"
-          update=false
-          if [ "$current" != "$version" ]; then
-            # never go back to an older version by itself
-            if [ -z "$current" ] || [ -n "$INPUT_VERSION" ] || [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" = "$version" ]; then
-              update=true
-            fi
-          fi
-          if [ "$update" = true ] && [ -n "$(gh pr list --state open --head "update-guardian-shield-$version" --json number --jq '.[].number')" ]; then
-            echo "there is a pull request for $version already"
-            update=false
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "update=$update" >> "$GITHUB_OUTPUT"
-
-  update:
-    name: Update to ${{ needs.check.outputs.version }}
-    needs: [check]
-    if: needs.check.outputs.update == 'true'
-    runs-on: macos-26 # the checks of the notarization ticket and the audit of a cask need macOS
+  guardian-shield:
+    # macOS: the notarization checks and the audit of a cask need it
+    runs-on: macos-26
     timeout-minutes: 20
     permissions:
-      contents: write # the branch
-      pull-requests: write # the pull request
+      contents: write
+      pull-requests: write
     env:
-      VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
       HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (the token stays for the push below)
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
+      - name: Set env variables
+        if: ${{ github.event_name == 'repository_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ github.event.client_payload.version }}
+        run: |
+          [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version (stable releases only): $INPUT_VERSION"; exit 1; }
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set env variables
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version (stable releases only): $INPUT_VERSION"; exit 1; }
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set variable
+        id: combined
+        run: |
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # The event only carries a version. These checks are what the cask gets its hash from, so whoever can send the
+      # event can make this workflow look at a release, but cannot put a file into the cask.
       - name: Download the release
         run: |
           set -euo pipefail
@@ -98,7 +57,7 @@ jobs:
             --pattern "GuardianShield-$VERSION-macos-arm64.dmg" --pattern CHECKSUMS-SHA256.txt
           ls -l dl
 
-      - name: The release workflow built it from the tagged commit (build attestation)
+      - name: Check the build attestation (built by the release workflow from the tagged commit)
         run: |
           set -euo pipefail
           gh attestation verify "dl/GuardianShield-$VERSION-macos-arm64.dmg" --repo "$UPSTREAM" \
@@ -110,8 +69,9 @@ jobs:
           print("signed by", c["buildSignerURI"])
           print("commit", c["sourceRepositoryDigest"], "ref", c["sourceRepositoryRef"], "runner", c["runnerEnvironment"])
           PY
+          rm attestation.json
 
-      - name: The hash is the one the release published
+      - name: Check the hash against the release
         id: hash
         run: |
           set -euo pipefail
@@ -122,7 +82,7 @@ jobs:
           [ "$computed" = "$published" ] || { echo "::error::computed $computed, the release says $published"; exit 1; }
           echo "sha256=$computed" >> "$GITHUB_OUTPUT"
 
-      - name: Apple accepts it (notarization ticket, Gatekeeper)
+      - name: Check Apple's notarization and Gatekeeper
         run: |
           set -euo pipefail
           dmg="dl/GuardianShield-$VERSION-macos-arm64.dmg"
@@ -137,7 +97,7 @@ jobs:
           grep -q 'Authority=Developer ID Application: .* (6H5PB3KS9X)' <<<"$signature"
           grep -q 'TeamIdentifier=6H5PB3KS9X' <<<"$signature"
 
-      - name: Write the cask
+      - name: Update Cask
         env:
           SHA256: ${{ steps.hash.outputs.sha256 }}
         run: |
@@ -145,6 +105,7 @@ jobs:
           mkdir -p Casks
           sed -e "s/\${VERSION}/$VERSION/" -e "s/\${SHA256}/$SHA256/" .template/guardian-shield.rb > Casks/guardian-shield.rb
           cat Casks/guardian-shield.rb
+          rm -rf dl mnt
 
       - name: Style and audit of the cask
         run: |
@@ -157,28 +118,21 @@ jobs:
           brew style mikepenz/tap/guardian-shield
           brew audit --cask --strict --online mikepenz/tap/guardian-shield
 
-      - name: Open the pull request
-        env:
-          SHA256: ${{ steps.hash.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          branch="update-guardian-shield-$VERSION"
-          cat > body.md <<EOF
-          Guardian Shield $VERSION: https://github.com/$UPSTREAM/releases/tag/v$VERSION
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          commit-message: Update guardian-shield to ${{ steps.combined.outputs.VERSION }}
+          title: Update guardian-shield to ${{ steps.combined.outputs.VERSION }}
+          branch: update-guardian-shield
+          base: main
+          body: |
+            Guardian Shield ${{ steps.combined.outputs.VERSION }}: https://github.com/mikepenz/guardian-shield/releases/tag/v${{ steps.combined.outputs.VERSION }}
 
-          Checked by this workflow before the hash went into the cask:
+            Checked by this workflow before the hash went into the cask:
 
-          - **Build attestation**: the dmg was built by \`$UPSTREAM/.github/workflows/release.yml\` from the tag \`v$VERSION\` (\`gh attestation verify\`, Sigstore).
-          - **SHA-256** \`$SHA256\`, computed here and equal to the one in the release's \`CHECKSUMS-SHA256.txt\`.
-          - **Apple**: the notarization ticket is attached to the dmg and to the app inside it, and Gatekeeper accepts both (\`stapler validate\`, \`spctl\`). Signed by team 6H5PB3KS9X.
-          - \`brew style\` and \`brew audit --cask --strict --online\` pass.
+            - **Build attestation**: the dmg was built by `mikepenz/guardian-shield/.github/workflows/release.yml` from the tag `v${{ steps.combined.outputs.VERSION }}` (`gh attestation verify`, Sigstore).
+            - **SHA-256** `${{ steps.hash.outputs.sha256 }}`, computed here and equal to the one in the release's `CHECKSUMS-SHA256.txt`.
+            - **Apple**: the notarization ticket is attached to the dmg and to the app inside it, and Gatekeeper accepts both (`stapler validate`, `spctl`). Signed by team 6H5PB3KS9X.
+            - `brew style` and `brew audit --cask --strict --online` pass.
 
-          Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-          EOF
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git add Casks/guardian-shield.rb
-          git commit -m "Update guardian-shield to $VERSION"
-          git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Update guardian-shield to $VERSION" --body-file body.md
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

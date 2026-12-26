@@ -30,4 +30,4 @@ Homebrew checks the SHA-256 in the cask, and macOS checks the signature and the 
 
     gh attestation verify "$(brew --cache --cask mikepenz/tap/guardian-shield)" --repo mikepenz/guardian-shield
 
-The cask is updated by [a workflow](.github/workflows/guardian-shield.yml) that checks the same things before it opens a pull request. Removing it with `brew uninstall --cask guardian-shield` first runs `guardian service remove`, which asks for your password, so that the service, the certificate and the changes to your tools go away with the app.
+The cask is updated by [a workflow](.github/workflows/guardian-shield.yml) that the Guardian Shield release starts, and that checks the same things before it opens a pull request. Removing it with `brew uninstall --cask guardian-shield` first runs `guardian service remove`, which asks for your password, so that the service, the certificate and the changes to your tools go away with the app.
