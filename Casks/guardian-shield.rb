@@ -1,6 +1,6 @@
 cask "guardian-shield" do
-  version "0.1.1"
-  sha256 "4656c12b704f0fa2d194d1c36ea1a5d115ab1918ab6fb448888762b705f3c629"
+  version "0.1.2"
+  sha256 "414a056845b336888117bf131714f7f877c0ce09d74b258d30d88c4a220dc26d"
 
   url "https://github.com/mikepenz/guardian-shield/releases/download/v#{version}/GuardianShield-#{version}-macos-arm64.dmg"
   name "Guardian Shield"
