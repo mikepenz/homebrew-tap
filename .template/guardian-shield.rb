@@ -24,11 +24,7 @@ cask "guardian-shield" do
   # is doing and removes only for a removal, so an upgrade keeps the history, approvals and settings.
   uninstall script: {
     executable: "#{appdir}/Guardian Shield.app/Contents/MacOS/guardian",
-    args:       if Version.new(version.to_s) >= Version.new("0.1.3")
-      ["service", "remove", "if-uninstalling"]
-    else
-      ["service", "remove"]
-    end,
+    args:       ["service", "remove"] + (Version.new(version.to_s) >= Version.new("0.1.3") ? ["if-uninstalling"] : []),
     sudo:       true,
   }
 
