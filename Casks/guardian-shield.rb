@@ -1,6 +1,6 @@
 cask "guardian-shield" do
-  version "0.1.2"
-  sha256 "414a056845b336888117bf131714f7f877c0ce09d74b258d30d88c4a220dc26d"
+  version "0.1.3"
+  sha256 "dbd54b3253988ac656d3f045cb366c6f6f6dc8f87c3b386965a77ef6b8ea4b77"
 
   url "https://github.com/mikepenz/guardian-shield/releases/download/v#{version}/GuardianShield-#{version}-macos-arm64.dmg"
   name "Guardian Shield"
@@ -20,9 +20,12 @@ cask "guardian-shield" do
   # The app puts a service that runs as root, a certificate that this Mac trusts and changes to the settings of your
   # tools on the Mac. Removing only the app would leave all of that behind, so the service is removed first. It
   # needs sudo from your own account: that is how it knows whose settings to restore.
+  # Homebrew runs this also for an upgrade or a reinstall. The command itself looks at what Homebrew is doing and
+  # removes only for a removal, so an upgrade keeps the history, approvals and settings. Only for 0.1.3 and later:
+  # older versions do not know the form, so do not render this template for them.
   uninstall script: {
     executable: "#{appdir}/Guardian Shield.app/Contents/MacOS/guardian",
-    args:       ["service", "remove"],
+    args:       ["service", "remove", "if-uninstalling"],
     sudo:       true,
   }
 
